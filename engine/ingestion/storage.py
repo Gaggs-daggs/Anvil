@@ -446,6 +446,26 @@ class DuckDBStorage:
             rows.append(row)
         return rows
 
+    def get_causal_edges_for_cids(self, cids: list[str]) -> list[dict]:
+        """Get all causal edges where cause or effect is in the given canonical IDs."""
+        if not cids:
+            return []
+        placeholders = ",".join(["?" for _ in cids])
+        sql = f"""
+            SELECT * FROM causal_edges
+            WHERE cause_canonical_id IN ({placeholders})
+               OR effect_canonical_id IN ({placeholders})
+            ORDER BY confidence DESC
+        """
+        cur = self.conn.execute(sql, cids + cids)
+        cols = [d[0] for d in cur.description]
+        rows = []
+        for r in cur.fetchall():
+            row = dict(zip(cols, r))
+            row['evidence'] = json.loads(row['evidence'])
+            rows.append(row)
+        return rows
+
     # ------------------------------------------------------------------
     # Incident episode operations
     # ------------------------------------------------------------------

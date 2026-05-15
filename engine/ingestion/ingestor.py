@@ -97,7 +97,7 @@ class Ingestor:
                 # Log but don't crash — ingestion must be resilient
                 if errors <= 10:
                     import sys
-                    print(f"[ingestor] Error processing event: {e}", file=sys.stderr)
+                    import traceback; traceback.print_exc()
 
         elapsed = time.monotonic() - start_time
         self._ingest_count += count
@@ -165,6 +165,14 @@ class Ingestor:
         if trigger_service:
             trigger_cid = self.identity.resolve(trigger_service, ts)
             related_cids.add(trigger_cid)
+            
+        # Add causal connections via cids
+        cid_edges = self.storage.get_causal_edges_for_cids(list(related_cids))
+        for edge in cid_edges:
+            # We want recent causal edges
+            if self.causal._within_window(edge['created_at'], ts, 15):
+                related_cids.add(edge['cause_canonical_id'])
+                related_cids.add(edge['effect_canonical_id'])
 
         # Collect event IDs from the lookback window
         lookback_events = []
@@ -178,11 +186,21 @@ class Ingestor:
         # Get causal edges involving these events
         event_ids = [e['id'] for e in lookback_events]
         causal_edges = self.storage.get_causal_edges_for_events(event_ids)
+        
+        # Add any newly discovered canonical IDs from causal edges
+        for edge in causal_edges:
+            extra_cid1 = edge.get('cause_canonical_id')
+            extra_cid2 = edge.get('effect_canonical_id')
+            if extra_cid1 and extra_cid1 not in related_cids:
+                related_cids.add(extra_cid1)
+            if extra_cid2 and extra_cid2 not in related_cids:
+                related_cids.add(extra_cid2)
 
         # Track the episode
         episode = {
             'incident_id': incident_id,
             'canonical_ids': list(related_cids),
+            'trigger_canonical_id': canonical_id,
             'ts_start': lookback_events[0]['ts'] if lookback_events else ts,
             'ts_incident_signal': ts,
             'ts_resolved': None,

@@ -48,7 +48,7 @@ class EventNormalizer:
 
         # Handle topology rename events — the critical path
         if kind == 'topology' and raw_event.get('change') == 'rename':
-            old = raw_event.get('from') or raw_event.get('from_name', '')
+            old = raw_event.get('from') or raw_event.get('from_name') or raw_event.get('from_') or ''
             new = raw_event.get('to') or raw_event.get('to_name', '')
             canonical_id = self.identity.register_rename(old, new, ts)
             raw_service = f"{old}->{new}"
